@@ -1,0 +1,310 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>문장 암기 마스터</title>
+    <style>
+        :root {
+            --bg-sky: #E3F2FD; /* 연한 하늘색 */
+            --btn-blue: #90CAF9;
+            --btn-border: #64B5F6;
+            --text-color: #37474F;
+        }
+
+        body {
+            font-family: 'Pretendard', sans-serif;
+            background-color: var(--bg-sky);
+            color: var(--text-color);
+            margin: 0;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            padding: 20px;
+        }
+
+        .container {
+            width: 100%;
+            max-width: 700px;
+            background: white;
+            padding: 30px;
+            border-radius: 25px;
+            box-shadow: 0 10px 30px rgba(0,0,0,0.05);
+        }
+
+        h1 { text-align: center; color: #1E88E5; }
+
+        /* 입체감 있는 둥근 버튼 */
+        button {
+            background-color: var(--btn-blue);
+            color: white;
+            border: 2px solid var(--btn-border);
+            padding: 10px 20px;
+            border-radius: 50px; /* 아주 둥근 모서리 */
+            cursor: pointer;
+            font-weight: bold;
+            box-shadow: 0 4px 0 var(--btn-border); /* 입체감 */
+            transition: all 0.1s;
+            margin: 5px;
+        }
+
+        button:active {
+            box-shadow: 0 1px 0 var(--btn-border);
+            transform: translateY(3px);
+        }
+
+        input, textarea {
+            width: 100%;
+            padding: 12px;
+            margin: 10px 0;
+            border: 1px solid #BBDEFB;
+            border-radius: 15px;
+            box-sizing: border-box;
+            outline: none;
+        }
+
+        .set-list { margin-top: 20px; border-top: 1px solid #eee; padding-top: 20px; }
+        .set-item { 
+            display: flex; justify-content: space-between; align-items: center;
+            background: #f9f9f9; padding: 10px 20px; border-radius: 15px; margin-bottom: 10px;
+        }
+
+        .quiz-area { display: none; text-align: center; }
+        .word-box { 
+            display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; margin: 20px 0; 
+        }
+        .word-item {
+            background: white; border: 2px solid var(--btn-border);
+            padding: 8px 15px; border-radius: 15px; cursor: pointer;
+            box-shadow: 0 3px 0 var(--btn-border);
+        }
+        .word-item.used { opacity: 0.3; cursor: default; }
+
+        .blank-input {
+            border: none; border-bottom: 2px solid var(--btn-border);
+            width: 80px; text-align: center; font-size: 1.1rem; margin: 0 5px;
+        }
+
+        .active { display: block !important; }
+        .correct { color: #4CAF50; font-weight: bold; }
+        .wrong { color: #F44336; font-weight: bold; }
+    </style>
+</head>
+<body>
+
+<div class="container" id="main-ui">
+    <h1>📚 지문 학습 관리자</h1>
+    
+    <div id="add-set-section">
+        <input type="text" id="setTitle" placeholder="세트 제목 (예: Lesson 01)">
+        <textarea id="setText" rows="5" placeholder="학습할 지문을 입력하세요 (문장은 마침표로 구분됩니다)"></textarea>
+        <button onclick="addSet()">지문 세트 추가</button>
+    </div>
+
+    <div class="set-list" id="setList">
+        </div>
+</div>
+
+<div class="container quiz-area" id="quiz-ui">
+    <h2 id="quizTitle">학습 중</h2>
+    <div id="sentence-container" style="font-size: 1.2rem; line-height: 1.8; margin-bottom: 20px;"></div>
+    
+    <div id="interaction-area"></div>
+    
+    <div id="feedback" style="margin-top: 20px; min-height: 30px;"></div>
+    
+    <div style="margin-top: 20px;">
+        <button id="checkBtn" onclick="checkAnswer()">정답 확인</button>
+        <button id="nextBtn" onclick="nextSentence()" style="display:none;">다음 문장</button>
+        <button onclick="exitQuiz()" style="background-color: #cfd8dc; border-color: #b0bec5; box-shadow: 0 4px 0 #b0bec5;">학습 종료</button>
+    </div>
+</div>
+
+<script>
+    let studySets = JSON.parse(localStorage.getItem('studySets') || '[]');
+    let currentSet = null;
+    let currentSentenceIdx = 0;
+    let currentMode = ''; // 'order' or 'blank'
+    let selectedWords = [];
+
+    // --- 데이터 관리 ---
+    function saveSets() {
+        localStorage.setItem('studySets', JSON.stringify(studySets));
+        renderSets();
+    }
+
+    function addSet() {
+        const title = document.getElementById('setTitle').value;
+        const text = document.getElementById('setText').value;
+        if (!title || !text) return alert("제목과 내용을 입력하세요!");
+
+        const sentences = text.split(/[.!?]\s+/).filter(s => s.trim() !== "").map(s => s.trim());
+        studySets.push({ title, sentences });
+        saveSets();
+        document.getElementById('setTitle').value = '';
+        document.getElementById('setText').value = '';
+    }
+
+    function deleteSet(index) {
+        studySets.splice(index, 1);
+        saveSets();
+    }
+
+    function renderSets() {
+        const listEl = document.getElementById('setList');
+        listEl.innerHTML = '<h3>나의 학습 세트</h3>';
+        studySets.forEach((set, i) => {
+            listEl.innerHTML += `
+                <div class="set-item">
+                    <span><strong>${set.title}</strong> (${set.sentences.length}문장)</span>
+                    <div>
+                        <button onclick="startStudy(${i}, 'order')">순서배열</button>
+                        <button onclick="startStudy(${i}, 'blank')">빈칸학습</button>
+                        <button onclick="deleteSet(${i})" style="background: #ff8a80; border-color: #ff5252; box-shadow: 0 4px 0 #ff5252;">삭제</button>
+                    </div>
+                </div>
+            `;
+        });
+    }
+
+    // --- 학습 로직 ---
+    function startStudy(index, mode) {
+        currentSet = studySets[index];
+        currentMode = mode;
+        currentSentenceIdx = 0;
+        document.getElementById('main-ui').style.display = 'none';
+        document.getElementById('quiz-ui').classList.add('active');
+        document.getElementById('quizTitle').innerText = `${currentSet.title} - ${mode === 'order' ? '순서 배열' : '빈칸 채우기'}`;
+        loadSentence();
+    }
+
+    function loadSentence() {
+        const sentence = currentSet.sentences[currentSentenceIdx];
+        const container = document.getElementById('sentence-container');
+        const interaction = document.getElementById('interaction-area');
+        const feedback = document.getElementById('feedback');
+        feedback.innerText = '';
+        document.getElementById('nextBtn').style.display = 'none';
+        document.getElementById('checkBtn').style.display = 'inline-block';
+
+        if (currentMode === 'order') {
+            container.innerText = "단어를 클릭하여 순서를 배열하세요.";
+            setupOrderQuiz(sentence);
+        } else {
+            container.innerText = "빈칸을 채우세요.";
+            setupBlankQuiz(sentence);
+        }
+    }
+
+    // 순서 배열 설정
+    function setupOrderQuiz(sentence) {
+        const interaction = document.getElementById('interaction-area');
+        const words = sentence.split(' ');
+        const shuffled = [...words].sort(() => Math.random() - 0.5);
+        selectedWords = [];
+
+        interaction.innerHTML = `
+            <div id="answer-display" class="word-box" style="min-height: 50px; border-bottom: 2px dashed #90CAF9;"></div>
+            <div id="word-pool" class="word-box"></div>
+        `;
+
+        const pool = document.getElementById('word-pool');
+        shuffled.forEach((word, i) => {
+            const span = document.createElement('div');
+            span.className = 'word-item';
+            span.innerText = word;
+            span.onclick = () => selectWord(span, word);
+            pool.appendChild(span);
+        });
+    }
+
+    function selectWord(el, word) {
+        if (el.classList.contains('used')) return;
+        el.classList.add('used');
+        
+        const display = document.getElementById('answer-display');
+        const wordBtn = document.createElement('div');
+        wordBtn.className = 'word-item';
+        wordBtn.innerText = word;
+        wordBtn.onclick = () => {
+            el.classList.remove('used');
+            wordBtn.remove();
+            updateSelectedWords();
+        };
+        display.appendChild(wordBtn);
+        updateSelectedWords();
+    }
+
+    function updateSelectedWords() {
+        const display = document.getElementById('answer-display');
+        selectedWords = Array.from(display.children).map(child => child.innerText);
+    }
+
+    // 빈칸 학습 설정 (40% 빈칸)
+    function setupBlankQuiz(sentence) {
+        const interaction = document.getElementById('interaction-area');
+        const words = sentence.split(' ');
+        const blankCount = Math.ceil(words.length * 0.4);
+        const blankIndices = [];
+        while(blankIndices.length < blankCount) {
+            let r = Math.floor(Math.random() * words.length);
+            if(!blankIndices.includes(r)) blankIndices.push(r);
+        }
+
+        let html = '';
+        words.forEach((word, i) => {
+            if (blankIndices.includes(i)) {
+                // 특수문자 제거 후 정답 체크를 위해 data 속성 사용
+                const cleanWord = word.replace(/[.?,!]/g, "");
+                html += `<input type="text" class="blank-input" data-answer="${cleanWord}" style="width: ${cleanWord.length * 20}px"> `;
+            } else {
+                html += `<span>${word} </span>`;
+            }
+        });
+        interaction.innerHTML = `<div style="text-align:left;">${html}</div>`;
+    }
+
+    function checkAnswer() {
+        const sentence = currentSet.sentences[currentSentenceIdx];
+        const feedback = document.getElementById('feedback');
+        let isCorrect = false;
+
+        if (currentMode === 'order') {
+            isCorrect = selectedWords.join(' ') === sentence;
+        } else {
+            const inputs = document.querySelectorAll('.blank-input');
+            isCorrect = Array.from(inputs).every(input => 
+                input.value.trim().toLowerCase() === input.dataset.answer.toLowerCase()
+            );
+        }
+
+        if (isCorrect) {
+            feedback.innerHTML = `<span class="correct">정답입니다! 🎉</span>`;
+            document.getElementById('checkBtn').style.display = 'none';
+            document.getElementById('nextBtn').style.display = 'inline-block';
+        } else {
+            feedback.innerHTML = `<span class="wrong">틀렸습니다. 다시 시도해보세요!</span>`;
+        }
+    }
+
+    function nextSentence() {
+        currentSentenceIdx++;
+        if (currentSentenceIdx < currentSet.sentences.length) {
+            loadSentence();
+        } else {
+            alert("지문의 모든 문장을 학습했습니다!");
+            exitQuiz();
+        }
+    }
+
+    function exitQuiz() {
+        document.getElementById('quiz-ui').classList.remove('active');
+        document.getElementById('main-ui').style.display = 'block';
+    }
+
+    // 초기 실행
+    renderSets();
+</script>
+
+</body>
+</html>
